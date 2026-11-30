@@ -80,11 +80,108 @@ matchMedia('(min-width: 601px)').addEventListener('change', event => { if (event
 const projectTabs = [...document.querySelectorAll('.work-tab')];
 const projectPanels = [...document.querySelectorAll('.work-panel')];
 const projectList = document.querySelector('.work-index');
-const mobileIndex = matchMedia('(max-width: 600px)');
+const mobileIndex = matchMedia('(max-width: 1199px)');
 const projectFilters = [...document.querySelectorAll('.work-filter-chip')];
 const projectFilterStatus = document.getElementById('work-filter-status');
 let activeFilter = 'all';
 let currentProject = 0;
+const orbit = document.querySelector('.work-orbit');
+const orbitWindow = orbit.querySelector('.orbit-window');
+const replay = orbit.querySelector('.film-control');
+const cardTemplate = document.getElementById('orbit-card');
+const projectArt = projectPanels.map(panel => ({
+  title: panel.querySelector('h3').textContent,
+  caption: panel.querySelector('figcaption').textContent,
+  film: panel.querySelector('[data-film]').dataset.film
+}));
+const number = value => String(value).padStart(2, '0');
+let cards = [];
+let filmFrame = 0;
+let filmStep = 0;
+let filmColors;
+
+function refreshFilmColors() {
+  const style = getComputedStyle(root);
+  filmColors = Object.fromEntries(['accent', 'text', 'muted', 'surface', 'bg', 'line', 'raised']
+    .map(key => [key, style.getPropertyValue('--' + key).trim()]));
+  cards.forEach(card => drawCard(card, card.progress));
+}
+
+function drawCard(card, progress) {
+  card.progress = progress;
+  const ctx = card.context;
+  ctx.setTransform(2, 0, 0, 2, 0, 0);
+  ctx.clearRect(0, 0, 360, 130);
+  window.drawProjectFilm(ctx, projectArt[card.index].film, progress, filmColors);
+}
+
+function addCard(index, slot) {
+  const element = cardTemplate.content.firstElementChild.cloneNode(true);
+  const art = projectArt[index];
+  element.querySelector('strong').textContent = art.title;
+  element.querySelector('.orbit-number').textContent = number(index + 1);
+  element.querySelector('small').textContent = art.caption;
+  const card = { element, index, slot, context: element.querySelector('canvas').getContext('2d') };
+  cards.push(card);
+  orbitWindow.append(element);
+  drawCard(card, 1);
+  placeCard(card, slot);
+}
+
+// Slot zero is the crown. Translation is relative to the card, so the orbit
+// scales with its clipped window without a layout read on each frame.
+function placeCard({ element }, slot) {
+  const theta = slot * Math.PI / 2.8;
+  const distance = Math.min(1, Math.abs(slot));
+  const x = 68 * Math.sin(theta);
+  const y = 149 * (1 - Math.cos(theta));
+  element.style.transform = `translate(${x}%, ${y}%) scale(${1 - .33 * distance})`;
+  element.style.opacity = String(1 - .48 * distance);
+  element.style.zIndex = String(Math.round(100 * (1 - distance)));
+}
+
+function clearCards() {
+  cancelAnimationFrame(filmFrame);
+  filmStep = 0;
+  replay.textContent = motionEnabled ? 'Replay animation' : 'Next step (1/3)';
+  orbitWindow.replaceChildren();
+  cards = [];
+}
+
+function neighbor(list, index, delta) {
+  return list[(list.indexOf(index) + delta + list.length) % list.length];
+}
+
+function restCards(index, list) {
+  clearCards();
+  addCard(index, 0);
+  if (list.length > 1) {
+    addCard(neighbor(list, index, -1), -1);
+    addCard(neighbor(list, index, 1), 1);
+  }
+  if (!motionEnabled) drawCard(cards[0], .25);
+}
+
+replay.addEventListener('click', () => {
+  const card = cards.find(item => item.slot === 0);
+  if (!card) return;
+  cancelAnimationFrame(filmFrame);
+  if (!motionEnabled) {
+    filmStep = (filmStep + 1) % 3;
+    drawCard(card, [.25, .6, 1][filmStep]);
+    replay.textContent = `Next step (${filmStep + 1}/3)`;
+    return;
+  }
+  const start = performance.now();
+  function advance(time) {
+    const progress = Math.min(1, Math.max(0, (time - start) / 3600));
+    drawCard(card, progress);
+    if (progress < 1) filmFrame = requestAnimationFrame(advance);
+  }
+  advance(start);
+});
+refreshFilmColors();
+document.addEventListener('portfolio:themechange', refreshFilmColors);
 
 function filterMatches(tab) {
   if (activeFilter === 'all') return true;
@@ -113,7 +210,7 @@ function applyProjectFilter(filter) {
   });
   const count = visibleProjectIndices().length;
   if (projectFilterStatus) projectFilterStatus.textContent = `${count} project${count === 1 ? '' : 's'} shown`;
-  if (firstVisible >= 0 && !filterMatches(projectTabs[currentProject])) selectProject(firstVisible);
+  if (firstVisible >= 0) selectProject(filterMatches(projectTabs[currentProject]) ? currentProject : firstVisible);
 }
 function selectProject(index, focus = false) {
   index = (index + projectTabs.length) % projectTabs.length;
@@ -122,14 +219,16 @@ function selectProject(index, focus = false) {
     const active = i === index;
     tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1;
     projectPanels[i].hidden = !active;
-    projectPanels[i].classList.remove('entering');
   });
   currentProject = index;
   if (projectPanels[index] !== previousPanel && location.hash === '#' + previousPanel.id) {
     history.replaceState(history.state, '', '#' + projectPanels[index].id);
   }
-  document.getElementById('project-current').textContent = String(index + 1).padStart(2, '0');
-  if (motionEnabled) projectPanels[index].classList.add('entering');
+  const list = visibleProjectIndices();
+  document.getElementById('project-current').textContent = number(list.indexOf(index) + 1);
+  document.getElementById('project-total').textContent = number(list.length);
+  for (const arrow of document.querySelectorAll('.work-arrow-button')) arrow.disabled = list.length < 2;
+  restCards(index, list);
   if (focus) projectTabs[index].focus({ preventScroll: true });
   if (mobileIndex.matches) {
     const tab = projectTabs[index];
@@ -149,162 +248,16 @@ projectTabs.forEach((tab, i) => {
     if (next !== undefined) { event.preventDefault(); selectProject(next, true); }
   });
 });
-projectPanels.forEach(panel => panel.addEventListener('animationend', () => panel.classList.remove('entering')));
 document.getElementById('project-prev').addEventListener('click', () => selectProject(stepProject(-1)));
 document.getElementById('project-next').addEventListener('click', () => selectProject(stepProject(1)));
 projectFilters.forEach(chip => chip.addEventListener('click', () => applyProjectFilter(chip.dataset.filter || 'all')));
 function orientIndex() { projectList.setAttribute('aria-orientation', mobileIndex.matches ? 'horizontal' : 'vertical'); }
 mobileIndex.addEventListener('change', orientIndex); orientIndex();
 
-document.querySelectorAll('[data-tilt]').forEach(diagram => {
-  diagram.addEventListener('pointermove', event => {
-    if (!motionEnabled || !finePointer.matches || event.pointerType !== 'mouse') return;
-    const bounds = diagram.getBoundingClientRect();
-    const x = (event.clientX - bounds.left) / bounds.width - .5;
-    const y = (event.clientY - bounds.top) / bounds.height - .5;
-    diagram.style.setProperty('--tilt-x', `${-y * 5}deg`);
-    diagram.style.setProperty('--tilt-y', `${x * 5}deg`);
-  }, { passive: true });
-  diagram.addEventListener('pointerleave', () => {
-    diagram.style.removeProperty('--tilt-x');
-    diagram.style.removeProperty('--tilt-y');
-  });
-});
-
-function setupProjectFilms() {
-  if (typeof window.drawProjectFilm !== 'function') return;
-
-  const previews = new Map();
-  const stills = [.25, .6, 1];
-  const duration = 3600;
-  let colors;
-
-  function render(preview, progress = preview.progress) {
-    const { canvas, context, film } = preview;
-    if (!preview.scale) return;
-    preview.progress = progress;
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    const scale = preview.scale;
-    context.setTransform(scale, 0, 0, scale, (canvas.width - 360 * scale) / 2, (canvas.height - 130 * scale) / 2);
-    window.drawProjectFilm(context, film, progress, colors);
-  }
-
-  function measure(preview) {
-    const { canvas } = preview;
-    if (!canvas.clientWidth || !canvas.clientHeight) return;
-    const density = Math.min(devicePixelRatio || 1, 1.6);
-    const width = Math.round(canvas.clientWidth * density);
-    const height = Math.round(canvas.clientHeight * density);
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
-    preview.scale = Math.min(width / 360, height / 130);
-    render(preview);
-  }
-
-  function stop(preview) {
-    cancelAnimationFrame(preview.frame);
-    preview.frame = 0;
-  }
-
-  function play(preview) {
-    if (document.hidden || preview.panel.hidden) return;
-    stop(preview);
-    const start = performance.now();
-    render(preview, 0);
-    function advance(time) {
-      preview.frame = 0;
-      if (!motionEnabled || document.hidden || preview.panel.hidden) return;
-      const progress = Math.min(1, Math.max(0, (time - start) / duration));
-      render(preview, progress);
-      if (progress < 1) preview.frame = requestAnimationFrame(advance);
-    }
-    preview.frame = requestAnimationFrame(advance);
-  }
-
-  function updateControl(preview) {
-    preview.button.textContent = motionEnabled ? 'Replay animation' : 'Next step (' + (preview.step + 1) + '/3)';
-  }
-
-  function refreshColors() {
-    const style = getComputedStyle(root);
-    const tokens = ['accent', 'text', 'muted', 'surface', 'bg', 'line', 'raised'];
-    colors = Object.fromEntries(tokens.map(name => [name, style.getPropertyValue('--' + name).trim()]));
-    for (const preview of previews.values()) render(preview);
-  }
-
-  refreshColors();
-  const sizeObserver = 'ResizeObserver' in window ? new ResizeObserver(entries => {
-    for (const entry of entries) measure(previews.get(entry.target));
-  }) : null;
-  const viewObserver = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      const preview = previews.get(entry.target);
-      if (entry.intersectionRatio >= .22) {
-        measure(preview);
-        if (motionEnabled) play(preview);
-      } else if (preview.frame) {
-        stop(preview);
-        render(preview, 1);
-      }
-    }
-  }, { threshold: .22 }) : null;
-
-  document.querySelectorAll('.work-visual[data-film]').forEach(figure => {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    if (!context) return;
-    canvas.className = 'project-film';
-    canvas.setAttribute('aria-hidden', 'true');
-
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'film-control';
-    const preview = {
-      panel: figure.closest('.work-panel'), canvas, context, button,
-      film: figure.dataset.film, step: 0, frame: 0, progress: motionEnabled ? 1 : stills[0]
-    };
-    previews.set(figure, preview);
-    updateControl(preview);
-    button.addEventListener('click', () => {
-      measure(preview);
-      if (motionEnabled) {
-        play(preview);
-      } else {
-        preview.step = (preview.step + 1) % stills.length;
-        render(preview, stills[preview.step]);
-        updateControl(preview);
-      }
-    });
-    figure.classList.add('work-visual--animated');
-    figure.querySelector('figcaption').after(button, canvas);
-    sizeObserver?.observe(figure);
-    viewObserver?.observe(figure);
-    measure(preview);
-  });
-  if (!sizeObserver) window.addEventListener('resize', () => {
-    for (const preview of previews.values()) measure(preview);
-  });
-  document.addEventListener('portfolio:themechange', refreshColors);
-  document.addEventListener('portfolio:motionchange', () => {
-    for (const preview of previews.values()) {
-      stop(preview);
-      preview.step = 0;
-      preview.progress = motionEnabled ? 1 : stills[0];
-      render(preview);
-      updateControl(preview);
-    }
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) return;
-    for (const preview of previews.values()) {
-      if (!preview.frame) continue;
-      stop(preview);
-      render(preview, 1);
-    }
-  });
-}
-setupProjectFilms();
+orbit.hidden = false;
+orbit.parentElement.classList.add('orbit-ready');
+restCards(currentProject, visibleProjectIndices());
+document.addEventListener('portfolio:motionchange', () => restCards(currentProject, visibleProjectIndices()));
 
 const journeyTabs = [...document.querySelectorAll('.journey-tabs [role=tab]')];
 function selectJourney(tab, focus = false) {

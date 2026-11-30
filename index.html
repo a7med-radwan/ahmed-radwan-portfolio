@@ -98,12 +98,23 @@
         <button id="work-tab-8" class="work-tab" role="tab" aria-selected="false" aria-controls="work-panel-8" tabindex="-1" data-tags="ai python"><span class="work-number" aria-hidden="true">09</span><span>Cloud Analytics</span><span class="work-tab-arrow" aria-hidden="true">↗</span></button>
       </div>
       <div class="work-controls">
-        <span aria-live="polite" aria-atomic="true"><span class="work-visually-hidden">Project </span><strong id="project-current">01</strong> / 09</span>
+        <span aria-live="polite" aria-atomic="true"><span class="work-visually-hidden">Project </span><strong id="project-current">01</strong> / <span id="project-total">09</span></span>
         <p id="work-filter-status" class="work-visually-hidden" aria-live="polite">9 projects shown</p>
         <div><button id="project-prev" class="work-arrow-button" aria-label="Previous project">←</button><button id="project-next" class="work-arrow-button" aria-label="Next project">→</button></div>
       </div>
     </div>
     <div class="work-stage">
+      <div class="work-orbit" hidden>
+        <div class="orbit-window" aria-hidden="true" inert></div>
+        <button class="film-control" type="button">Replay animation</button>
+        <template id="orbit-card">
+          <figure class="orbit-card">
+            <figcaption><span class="orbit-number"></span><strong></strong></figcaption>
+            <canvas width="720" height="260"></canvas>
+            <small></small>
+          </figure>
+        </template>
+      </div>
       <article id="work-panel-0" class="work-panel" role="tabpanel" aria-labelledby="work-tab-0">
         <header class="work-title"><span class="work-category">AI-powered planning</span><h3>Gradly API</h3><p class="work-badges"><span class="work-badge">Open source</span><span class="work-badge">Backend API</span></p></header>
         <div class="work-study">
