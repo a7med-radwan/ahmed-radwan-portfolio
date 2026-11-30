@@ -85,6 +85,9 @@ const projectFilters = [...document.querySelectorAll('.work-filter-chip')];
 const projectFilterStatus = document.getElementById('work-filter-status');
 let activeFilter = 'all';
 let currentProject = 0;
+let requestedProject = 0;
+let requestedDirection = 0;
+let orbitFrame = 0;
 const orbit = document.querySelector('.work-orbit');
 const orbitWindow = orbit.querySelector('.orbit-window');
 const replay = orbit.querySelector('.film-control');
@@ -194,9 +197,7 @@ function visibleProjectIndices() {
 
 function stepProject(direction) {
   const list = visibleProjectIndices();
-  if (!list.length) return currentProject;
-  const position = Math.max(0, list.indexOf(currentProject));
-  return list[(position + direction + list.length) % list.length];
+  return neighbor(list, requestedProject, direction);
 }
 
 function applyProjectFilter(filter) {
@@ -210,10 +211,12 @@ function applyProjectFilter(filter) {
   });
   const count = visibleProjectIndices().length;
   if (projectFilterStatus) projectFilterStatus.textContent = `${count} project${count === 1 ? '' : 's'} shown`;
-  if (firstVisible >= 0) selectProject(filterMatches(projectTabs[currentProject]) ? currentProject : firstVisible);
+  if (firstVisible >= 0) {
+    const index = filterMatches(projectTabs[requestedProject]) ? requestedProject : firstVisible;
+    selectProject(index, { instant: true });
+  }
 }
-function selectProject(index, focus = false) {
-  index = (index + projectTabs.length) % projectTabs.length;
+function showProjectDetails(index, list) {
   const previousPanel = projectPanels[currentProject];
   projectTabs.forEach((tab, i) => {
     const active = i === index;
@@ -224,12 +227,9 @@ function selectProject(index, focus = false) {
   if (projectPanels[index] !== previousPanel && location.hash === '#' + previousPanel.id) {
     history.replaceState(history.state, '', '#' + projectPanels[index].id);
   }
-  const list = visibleProjectIndices();
   document.getElementById('project-current').textContent = number(list.indexOf(index) + 1);
   document.getElementById('project-total').textContent = number(list.length);
   for (const arrow of document.querySelectorAll('.work-arrow-button')) arrow.disabled = list.length < 2;
-  restCards(index, list);
-  if (focus) projectTabs[index].focus({ preventScroll: true });
   if (mobileIndex.matches) {
     const tab = projectTabs[index];
     const offset = tab.getBoundingClientRect().left - projectList.getBoundingClientRect().left;
@@ -237,27 +237,93 @@ function selectProject(index, focus = false) {
     projectList.scrollTo({left: center, behavior: motionEnabled ? 'smooth' : 'instant'});
   }
 }
+
+function settleProject(index, list) {
+  cancelAnimationFrame(orbitFrame);
+  orbitFrame = 0;
+  for (const panel of projectPanels) {
+    panel.style.removeProperty('opacity');
+    panel.style.removeProperty('transform');
+  }
+  restCards(index, list);
+  replay.disabled = false;
+}
+
+function selectProject(index, { focus = false, direction = 0, instant = false } = {}) {
+  requestedProject = index;
+  requestedDirection = direction;
+  if (focus) projectTabs[index].focus({ preventScroll: true });
+  const list = visibleProjectIndices();
+  if (instant || !motionEnabled || list.length === 1) {
+    showProjectDetails(index, list);
+    settleProject(index, list);
+    return;
+  }
+  // Finish the current handoff, then go straight to the latest requested tab.
+  if (orbitFrame || index === currentProject) return;
+  const from = currentProject;
+  const forward = (list.indexOf(index) - list.indexOf(from) + list.length) % list.length;
+  direction ||= forward <= list.length / 2 ? 1 : -1;
+  clearCards();
+  addCard(neighbor(list, from, -direction), -direction);
+  addCard(from, 0);
+  addCard(index, direction);
+  addCard(neighbor(list, index, direction), 2 * direction);
+  replay.disabled = true;
+  const start = performance.now();
+  function advance(time) {
+    const t = Math.max(0, Math.min(1, (time - start) / 320));
+    const eased = t * t * (3 - 2 * t);
+    cards.forEach(card => placeCard(card, card.slot - eased * direction));
+    if (t >= .5 && currentProject !== index) showProjectDetails(index, list);
+    const opacity = Math.min(1, Math.abs(t - .5) / .23);
+    const panel = projectPanels[currentProject];
+    panel.style.opacity = String(opacity);
+    panel.style.transform = `translateY(${(t < .5 ? -5 : 5) * (1 - opacity)}px)`;
+    if (t < 1) orbitFrame = requestAnimationFrame(advance);
+    else {
+      settleProject(index, list);
+      if (requestedProject !== index) selectProject(requestedProject, { direction: requestedDirection });
+    }
+  }
+  orbitFrame = requestAnimationFrame(advance);
+}
+function moveProject(direction, focus = false) {
+  selectProject(stepProject(direction), { direction, focus });
+}
 projectTabs.forEach((tab, i) => {
   tab.addEventListener('click', () => selectProject(i));
   tab.addEventListener('keydown', event => {
-    let next;
-    if (['ArrowRight','ArrowDown'].includes(event.key)) next = stepProject(1);
-    if (['ArrowLeft','ArrowUp'].includes(event.key)) next = stepProject(-1);
-    if (event.key === 'Home') next = visibleProjectIndices()[0];
-    if (event.key === 'End') next = visibleProjectIndices().slice(-1)[0];
-    if (next !== undefined) { event.preventDefault(); selectProject(next, true); }
+    if (!['ArrowRight','ArrowDown','ArrowLeft','ArrowUp','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === 'Home') selectProject(visibleProjectIndices()[0], { focus: true });
+    else if (event.key === 'End') selectProject(visibleProjectIndices().at(-1), { focus: true });
+    else moveProject(['ArrowRight','ArrowDown'].includes(event.key) ? 1 : -1, true);
   });
 });
-document.getElementById('project-prev').addEventListener('click', () => selectProject(stepProject(-1)));
-document.getElementById('project-next').addEventListener('click', () => selectProject(stepProject(1)));
+document.getElementById('project-prev').addEventListener('click', () => moveProject(-1));
+document.getElementById('project-next').addEventListener('click', () => moveProject(1));
 projectFilters.forEach(chip => chip.addEventListener('click', () => applyProjectFilter(chip.dataset.filter || 'all')));
 function orientIndex() { projectList.setAttribute('aria-orientation', mobileIndex.matches ? 'horizontal' : 'vertical'); }
 mobileIndex.addEventListener('change', orientIndex); orientIndex();
 
 orbit.hidden = false;
 orbit.parentElement.classList.add('orbit-ready');
-restCards(currentProject, visibleProjectIndices());
-document.addEventListener('portfolio:motionchange', () => restCards(currentProject, visibleProjectIndices()));
+document.addEventListener('portfolio:motionchange', () => selectProject(requestedProject, { instant: true }));
+let swipeStart;
+orbit.addEventListener('pointerdown', event => {
+  if (!event.isPrimary || event.pointerType === 'mouse' || replay.contains(event.target)) return;
+  swipeStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  orbit.setPointerCapture(event.pointerId);
+});
+orbit.addEventListener('pointerup', event => {
+  if (swipeStart?.id !== event.pointerId) return;
+  const dx = event.clientX - swipeStart.x;
+  const dy = event.clientY - swipeStart.y;
+  swipeStart = null;
+  if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.4) moveProject(dx < 0 ? 1 : -1);
+});
+orbit.addEventListener('lostpointercapture', () => { swipeStart = null; });
 
 const journeyTabs = [...document.querySelectorAll('.journey-tabs [role=tab]')];
 function selectJourney(tab, focus = false) {
@@ -343,11 +409,11 @@ function showLinkedProject() {
   const index = projectPanels.findIndex(panel => '#' + panel.id === location.hash);
   if (index < 0) return;
   if (!filterMatches(projectTabs[index])) applyProjectFilter('all');
-  if (index !== currentProject) selectProject(index);
+  selectProject(index, { instant: true });
   const panel = projectPanels[index];
   panel.tabIndex = -1;
   panel.focus({ preventScroll: true });
-  panel.scrollIntoView({ block: 'start' });
+  panel.closest('.work-stage').scrollIntoView({ block: 'start' });
 }
 
 window.addEventListener('hashchange', showLinkedProject);

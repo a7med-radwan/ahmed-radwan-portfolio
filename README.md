@@ -22,8 +22,8 @@ The site is a static project with no build step. Cloudflare Pages deploys the re
 - **Responsive layouts**: A wide editorial plate on desktop and a stacked portrait with touch targets on mobile.
 - **Interactive Elements**:
   - The signal diagram connects Interfaces to Write AI, APIs to Pharmacy API, and AI integrations to Gradly API. Each route opens a directly linkable case study. The controls also support arrow keys, Home, and End.
-  - Nine projects selected through an index, previous/next controls, or arrow keys, Home, and End.
-  - Each case study has a short animated schematic that plays when it comes into view. Use Replay animation to watch it again, or Next step to explore still frames with motion turned off.
+  - Nine projects on a preview arc. Filter the index, use previous/next or the arrow keys, jump with Home/End, or swipe the preview on a touch screen. Navigation wraps inside the current filter.
+  - The selected schematic is still until you choose Replay animation. With motion turned off, projects switch immediately and Next step advances the schematic one frame at a time.
   - A masked masthead entrance, scroll-position indicator, section transitions, and subtle pointer response.
   - Keyboard-accessible experience, education, and certification tabs.
   - Expandable skill categories and work history, mobile navigation, and native focus indicators.
