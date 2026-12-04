@@ -2,14 +2,14 @@
 
 ## Resume here
 
-**Updated:** 2026-12-04 16:32 +02:00
+**Updated:** 2026-12-04 16:45 +02:00
 
-- **Status:** implementation and local verification are complete. The remaining step is commit, push to `main`, and confirm the Cloudflare Pages production deployment.
-- **Branch:** `main`, based on `f655bda5cd5356575e3917d7d7a95d3bea56a124`. No commit has been made for this task yet.
+- **Status:** complete. Implementation, local verification, commit, push, and the Cloudflare Pages production check all passed.
+- **Branch:** `main`, based on `f655bda5cd5356575e3917d7d7a95d3bea56a124`. The task commit is `c4a671c62cfab402f8ffcb4098f35474235a70b3` (“Add interactive skills map and reduce heading scale”).
 - **Changed files:** `index.html`, `style.css`, `script.js`, `README.md`, `PROJECT_PROGRESS.md`, this handoff, and the before/final evidence in `docs/skills-map/`.
 - **Local site:** `http://127.0.0.1:8765/`, served from the repository root with `python -m http.server 8765 --bind 127.0.0.1`.
 - **Verification:** the full Playwright matrix passes (`ok: true`), the 14-width responsive sweep reports no overflow, hidden names, or label collisions, and every hero fits its viewport after the 600–690px tablet fix.
-- **Deployment:** pending. Cloudflare Pages deploys the repository root from `main`; production URL `https://ahmedradwan.pages.dev/`.
+- **Deployment:** `c4a671c` is live on Cloudflare Pages at `https://ahmedradwan.pages.dev/`; the production smoke test passed (details below). This documentation-only follow-up commit does not change site assets.
 
 ## What changed
 
@@ -84,13 +84,28 @@ All checks ran in Chrome through `playwright-core` with `channel: 'chrome'`, aga
 - After: `docs/skills-map/final-*` for desktop/tablet/mobile hero and skills, the three completed routes, route start, light mode, reduced motion, and the mobile function note.
 - The full-page mobile skills capture includes a “Skip to content” focus tooltip left by the test harness; it is keyboard-focus behaviour, not a page defect.
 
+## Deployment verification
+
+- `git push origin main` advanced `main` from `f655bda` to `c4a671c`. `git ls-remote origin refs/heads/main` returned `c4a671c62cfab402f8ffcb4098f35474235a70b3`; the local branch is level with `origin/main`.
+- Live production smoke test in Chrome at 1440×960 against `https://ahmedradwan.pages.dev/`:
+  - 49 stations, 7 lines, 49 unique names, and the map root (`[data-skills-atlas]`) are present.
+  - h1 computed at 157.523px; hero bottom 802.47px inside a 960px viewport; no horizontal overflow.
+  - Sign-in route arrived as React 1, Fortify 2, Laravel 13 3, Eloquent ORM 4, MySQL 5; readout `05 / 05`; status ended “Route complete.”
+  - No console or page errors.
+- The served `style.css` contains the map styles (`--map-accent`, `skills-train`) and the served `script.js` contains the controller and `360 + 980` route timing. Served asset byte sizes match the Git blobs exactly (`index.html` 70801, `style.css` 31544, `script.js` 40212).
+- The GitHub deployments API only reported a `github-pages` deployment for this SHA; Cloudflare Pages was confirmed through the live `pages.dev` URL rather than the Cloudflare dashboard.
+
 ## Caveats
 
 - Chrome is the only engine tested. Safari and Firefox were not exercised.
 - Tablet and mobile use Playwright viewport/touch emulation, not physical devices.
 - Only the default mono palette was captured in both modes. The other six palettes inherit `--map-accent: var(--accent)` by design and were not individually screenshotted.
-- Local tests used the static server, not the Cloudflare production build.
+- Local tests used the static server, not the Cloudflare production build. Production was checked separately with the smoke test above.
+- Cloudflare’s dashboard/API status was not available from this environment, so the deployment is evidenced by the live production assets and behavior.
 
-## Next step
+## Handoff
 
-Run `node --check script.js` and `git diff --check`, commit the changes, push `main`, then confirm the GitHub SHA and the Cloudflare Pages production deployment.
+- Full plan, decisions, measurements, and test results: this file.
+- Task history in Arabic: `PROJECT_PROGRESS.md`, “خريطة المهارات وتقليص العناوين”.
+- Before/final screenshots: `docs/skills-map/`.
+- QA scripts (outside the repository): `C:\Users\Ahmed\AppData\Local\Temp\opencode\skills-qa\verify.cjs`, `responsive.cjs`, `prod-verify.cjs`.
