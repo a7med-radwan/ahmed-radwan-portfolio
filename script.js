@@ -325,6 +325,415 @@ orbit.addEventListener('pointerup', event => {
 });
 orbit.addEventListener('lostpointercapture', () => { swipeStart = null; });
 
+// The skills map is a second, independent controller on the same page.
+(() => {
+  const atlas = document.querySelector('[data-skills-atlas]');
+  if (!atlas) return;
+  const board = atlas.querySelector('.skills-board');
+  const map = atlas.querySelector('#skills-map');
+  const stations = [...atlas.querySelectorAll('.skill-station')];
+  const lines = [...atlas.querySelectorAll('.skills-line')];
+  const bySkill = new Map(stations.map(station => [station.dataset.skill, station]));
+  const routeButtons = [...atlas.querySelectorAll('.skills-route')];
+  const replayEntrance = atlas.querySelector('#skills-replay');
+  const transport = atlas.querySelector('.skills-transport');
+  const playback = atlas.querySelector('#skills-playback');
+  const clearButton = atlas.querySelector('#skills-clear');
+  const readout = atlas.querySelector('#skills-readout');
+  const stepText = atlas.querySelector('#skills-step');
+  const note = atlas.querySelector('#skills-note');
+  const routeInk = atlas.querySelector('#skills-route-ink');
+  const guide = routeInk.querySelector('.skills-guide');
+  const lit = routeInk.querySelector('.skills-lit');
+  const train = routeInk.querySelector('.skills-train');
+  const wideRoutes = matchMedia('(min-width: 1101px)');
+  const pad = value => String(value).padStart(2, '0');
+  const intro = 'Select a skill, or follow an example route.';
+  const noteIntro = 'Every stop is a tool I use; choose one to read its role.';
+  const stepTime = 360 + 980;
+  const routes = [
+    {
+      name: 'Sign-in',
+      steps: [
+        ['React', 'Submit the login form.'],
+        ['Fortify', 'Validate credentials and start the session.'],
+        ['Laravel 13', 'Run the application logic.'],
+        ['Eloquent ORM', 'Resolve the account model.'],
+        ['MySQL', 'Read the stored account.']
+      ]
+    },
+    {
+      name: 'AI search',
+      steps: [
+        ['React', 'Send a search query.'],
+        ['Laravel AI SDK', 'Request an embedding.'],
+        ['Vector Embeddings', 'Represent the query as a vector.'],
+        ['PostgreSQL', 'Retrieve matching records.']
+      ]
+    },
+    {
+      name: 'Live updates',
+      steps: [
+        ['Event-Driven Design', 'Emit a domain event.'],
+        ['Queues & Jobs', 'Process it in the background.'],
+        ['WebSockets', 'Broadcast the update.'],
+        ['JavaScript', 'Receive it in the browser.'],
+        ['React', 'Refresh the interface.']
+      ]
+    }
+  ];
+
+  let activeRoute = null;
+  let elapsed = 0;
+  let lastFrame = 0;
+  let frame = 0;
+  let playing = false;
+  let complete = false;
+  let geometry = [];
+  let totalLength = 0;
+  let resizeFrame = 0;
+
+  const animated = () => motionEnabled && !reducedMotion.matches;
+  const ease = value => value < .5 ? 4 * value * value * value : 1 - Math.pow(-2 * value + 2, 3) / 2;
+
+  function setNote(name, text) {
+    note.replaceChildren();
+    const strong = document.createElement('strong');
+    strong.textContent = name;
+    note.append(strong, ' — ' + text);
+  }
+
+  stations.forEach(station => {
+    station.setAttribute('aria-pressed', 'false');
+    station.addEventListener('click', () => {
+      stations.forEach(item => {
+        const selected = item === station;
+        item.classList.toggle('is-selected', selected);
+        item.setAttribute('aria-pressed', String(selected));
+      });
+      setNote(station.dataset.skill, station.dataset.note);
+    });
+  });
+
+  function linePath(line) {
+    const rail = line.querySelector('.skills-rail');
+    const svg = line.querySelector('.skills-geometry');
+    const base = line.querySelector('.skills-base');
+    const trace = line.querySelector('.skills-trace');
+    const bounds = rail.getBoundingClientRect();
+    if (!bounds.width) return;
+    const points = [...line.querySelectorAll('.skill-dot')].map(dot => {
+      const box = dot.getBoundingClientRect();
+      return { x: box.left + box.width / 2 - bounds.left, y: box.top + box.height / 2 - bounds.top };
+    });
+    if (!points.length) return;
+    let d = `M 0 ${points[0].y} L ${points[0].x} ${points[0].y}`;
+    for (let i = 1; i < points.length; i++) {
+      const from = points[i - 1];
+      const to = points[i];
+      const mid = (from.x + to.x) / 2;
+      d += ` C ${mid} ${from.y}, ${mid} ${to.y}, ${to.x} ${to.y}`;
+    }
+    const last = points[points.length - 1];
+    d += ` L ${bounds.width} ${last.y}`;
+    svg.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
+    base.setAttribute('d', d);
+    trace.setAttribute('d', d);
+  }
+
+  function drawLines() {
+    if (!wideRoutes.matches) return;
+    for (const line of lines) linePath(line);
+  }
+
+  function stopEntrance() {
+    for (const line of lines) {
+      line.classList.remove('is-tracing');
+      line.querySelector('.skills-trace').classList.remove('is-drawing');
+    }
+  }
+
+  function playEntrance() {
+    stopEntrance();
+    if (!animated()) return;
+    if (!wideRoutes.matches) {
+      for (const line of lines) {
+        line.style.setProperty('--delay', `${(lines.indexOf(line) * 80)}ms`);
+        line.classList.add('is-tracing');
+      }
+      return;
+    }
+    drawLines();
+    for (const line of lines) {
+      line.querySelector('.skills-trace').style.setProperty('--delay', `${(lines.indexOf(line) * 80)}ms`);
+    }
+    void map.offsetWidth;
+    for (const line of lines) line.querySelector('.skills-trace').classList.add('is-drawing');
+  }
+
+  function setStatus(index, done = false) {
+    if (activeRoute === null) {
+      readout.textContent = 'MAP / 02';
+      stepText.textContent = intro;
+      return;
+    }
+    const route = routes[activeRoute];
+    const [name, caption] = route.steps[index];
+    readout.textContent = `${pad(index + 1)} / ${pad(route.steps.length)}`;
+    stepText.textContent = `${route.name} · ${name} — ${caption}${done ? ' Route complete.' : ''}`;
+  }
+
+  function setArrived(index, done = false) {
+    const route = routes[activeRoute];
+    const activeName = route.steps[index][0];
+    for (const station of stations) {
+      let step = 0;
+      for (let position = 0; position <= index; position++) {
+        if (route.steps[position][0] === station.dataset.skill) step = position + 1;
+      }
+      const arrived = step > 0;
+      station.classList.toggle('is-arrived', arrived);
+      station.classList.toggle('is-active-stop', station.dataset.skill === activeName && !done);
+      station.querySelector('.skill-dot').textContent = arrived ? String(step) : '';
+    }
+  }
+
+  function measureRoute() {
+    if (activeRoute === null || !wideRoutes.matches) {
+      geometry = [];
+      routeInk.setAttribute('hidden', '');
+      return false;
+    }
+    const box = map.getBoundingClientRect();
+    const route = routes[activeRoute];
+    const points = route.steps.map(([name]) => {
+      const dot = bySkill.get(name).querySelector('.skill-dot').getBoundingClientRect();
+      return { x: dot.left + dot.width / 2 - box.left, y: dot.top + dot.height / 2 - box.top };
+    });
+    let d = `M ${points[0].x} ${points[0].y}`;
+    const segments = [];
+    for (let i = 1; i < points.length; i++) {
+      const from = points[i - 1];
+      const to = points[i];
+      const bend = (to.x - from.x) * .45;
+      const segment = `C ${from.x + bend} ${from.y}, ${to.x - bend} ${to.y}, ${to.x} ${to.y}`;
+      d += ' ' + segment;
+      segments.push(`M ${from.x} ${from.y} ${segment}`);
+    }
+    routeInk.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
+    guide.setAttribute('d', d);
+    lit.setAttribute('d', d);
+    const probe = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    routeInk.append(probe);
+    let distance = 0;
+    geometry = [0];
+    for (const segment of segments) {
+      probe.setAttribute('d', segment);
+      distance += probe.getTotalLength();
+      geometry.push(distance);
+    }
+    probe.remove();
+    totalLength = lit.getTotalLength() || distance;
+    lit.style.strokeDasharray = String(totalLength);
+    routeInk.removeAttribute('hidden');
+    return true;
+  }
+
+  function paint(index, distance, done) {
+    setArrived(index, done);
+    setStatus(index, done);
+    if (!wideRoutes.matches || !totalLength) return;
+    lit.style.strokeDashoffset = String(Math.max(0, totalLength - distance));
+    const point = lit.getPointAtLength(Math.min(totalLength, Math.max(0, distance)));
+    train.setAttribute('transform', `translate(${point.x} ${point.y})`);
+  }
+
+  function renderAt(time) {
+    const route = routes[activeRoute];
+    const last = route.steps.length - 1;
+    const done = time >= last * stepTime + 360;
+    let index = Math.min(last, Math.floor(time / stepTime));
+    let distance = geometry[index] || 0;
+    if (done) {
+      index = last;
+      distance = geometry[last] || 0;
+    } else {
+      const local = time - index * stepTime;
+      if (local > 360 && index < last) {
+        const progress = ease(Math.min(1, (local - 360) / 980));
+        distance = geometry[index] + (geometry[index + 1] - geometry[index]) * progress;
+      }
+    }
+    paint(index, distance, done);
+    return done;
+  }
+
+  function renderFinal() {
+    if (activeRoute === null) return;
+    measureRoute();
+    const last = routes[activeRoute].steps.length - 1;
+    elapsed = last * stepTime + 360;
+    complete = true;
+    playing = false;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    map.classList.add('end');
+    playback.textContent = 'Replay';
+    paint(last, geometry[last] || totalLength, true);
+  }
+
+  function tick(time) {
+    frame = 0;
+    if (!playing || activeRoute === null) return;
+    if (!lastFrame) lastFrame = time;
+    elapsed += Math.min(64, time - lastFrame);
+    lastFrame = time;
+    if (renderAt(elapsed)) {
+      complete = true;
+      playing = false;
+      lastFrame = 0;
+      map.classList.add('end');
+      playback.textContent = 'Replay';
+      return;
+    }
+    frame = requestAnimationFrame(tick);
+  }
+
+  function startRoute(index) {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    stopEntrance();
+    map.classList.remove('end');
+    note.textContent = noteIntro;
+    for (const station of stations) {
+      station.classList.remove('is-selected');
+      station.setAttribute('aria-pressed', 'false');
+    }
+    activeRoute = index;
+    elapsed = 0;
+    lastFrame = 0;
+    complete = false;
+    playing = true;
+    routeButtons.forEach((button, position) => button.setAttribute('aria-pressed', String(position === index)));
+    transport.hidden = false;
+    playback.textContent = 'Pause';
+    for (const station of stations) {
+      station.classList.remove('is-arrived', 'is-active-stop');
+      station.querySelector('.skill-dot').textContent = '';
+    }
+    if (!animated()) {
+      routeInk.setAttribute('hidden', '');
+      renderFinal();
+      return;
+    }
+    measureRoute();
+    renderAt(0);
+    frame = requestAnimationFrame(tick);
+  }
+
+  function clearRoute(focus = false) {
+    const previous = activeRoute;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    activeRoute = null;
+    elapsed = 0;
+    lastFrame = 0;
+    playing = false;
+    complete = false;
+    geometry = [];
+    totalLength = 0;
+    map.classList.remove('end');
+    routeInk.setAttribute('hidden', '');
+    train.removeAttribute('transform');
+    lit.removeAttribute('style');
+    routeButtons.forEach(button => button.setAttribute('aria-pressed', 'false'));
+    transport.hidden = true;
+    playback.textContent = 'Pause';
+    for (const station of stations) {
+      station.classList.remove('is-arrived', 'is-active-stop');
+      station.querySelector('.skill-dot').textContent = '';
+    }
+    setStatus(0);
+    if (focus && previous !== null) routeButtons[previous].focus({ preventScroll: true });
+  }
+
+  routeButtons.forEach((button, index) => {
+    button.addEventListener('click', () => startRoute(index));
+  });
+
+  playback.addEventListener('click', () => {
+    if (activeRoute === null) return;
+    if (complete) {
+      startRoute(activeRoute);
+      return;
+    }
+    if (playing) {
+      playing = false;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      playback.textContent = 'Resume';
+    } else {
+      playing = true;
+      lastFrame = 0;
+      playback.textContent = 'Pause';
+      frame = requestAnimationFrame(tick);
+    }
+  });
+
+  clearButton.addEventListener('click', () => clearRoute(true));
+  replayEntrance.addEventListener('click', playEntrance);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && activeRoute !== null) clearRoute(true);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && playing) {
+      playing = false;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      playback.textContent = 'Resume';
+    }
+  });
+  document.addEventListener('portfolio:motionchange', () => {
+    stopEntrance();
+    if (activeRoute !== null) {
+      if (animated()) startRoute(activeRoute);
+      else renderFinal();
+    }
+  });
+
+  function remeasure() {
+    resizeFrame = 0;
+    drawLines();
+    if (activeRoute === null) return;
+    measureRoute();
+    if (complete) renderFinal();
+    else renderAt(elapsed);
+  }
+  window.addEventListener('resize', () => {
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(remeasure);
+  }, { passive: true });
+  wideRoutes.addEventListener('change', remeasure);
+  if ('ResizeObserver' in window) new ResizeObserver(() => {
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(remeasure);
+  }).observe(map);
+
+  drawLines();
+  document.fonts?.ready.then(drawLines);
+  if ('IntersectionObserver' in window) {
+    const entrance = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      entrance.disconnect();
+      playEntrance();
+    }, { threshold: .16 });
+    entrance.observe(board);
+  } else {
+    playEntrance();
+  }
+  setStatus(0);
+})();
+
 const journeyTabs = [...document.querySelectorAll('.journey-tabs [role=tab]')];
 function selectJourney(tab, focus = false) {
   journeyTabs.forEach(item => {
